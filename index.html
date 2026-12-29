@@ -118,37 +118,37 @@
       <input type="password" id="apiKey" placeholder="AIzaSy..." />
 
       <label>Target Job Role</label>
-      <input type="text" id="jobRole" placeholder="e.g., Data Analyst, Product Manager" />
+      <input type="text" id="jobRole" placeholder="e.g., Lead Data Analyst" />
 
       <label>Skills / Resume Highlights (Optional)</label>
       <textarea id="jobContext" rows="3" placeholder="Paste key skills or focus topics..."></textarea>
 
-      <button onclick="startInterview()">🚀 Start Voice Interview</button>
-      <button class="secondary" onclick="setDailyReminder()">📅 Set Daily Phone Reminder</button>
+      <button id="startBtn" type="button">🚀 Start Voice Interview</button>
+      <button id="reminderBtn" class="secondary" type="button">📅 Set Daily Phone Reminder</button>
     </div>
 
     <div id="interviewPanel" class="card hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <h2 id="qCounter" style="margin:0;">Question 1</h2>
-        <button class="secondary" style="width:auto; padding:8px 14px; margin:0;" onclick="speakQuestion()">🔊 Replay</button>
+        <button id="replayBtn" class="secondary" type="button" style="width:auto; padding:8px 14px; margin:0;">🔊 Replay</button>
       </div>
       
       <div id="questionText" class="question-box">Loading question...</div>
       <div id="statusText" class="status">Tap the green button below to speak</div>
 
-      <button id="recordBtn" onclick="toggleRecording()">🎙️ Tap to Answer</button>
+      <button id="recordBtn" type="button">🎙️ Tap to Answer</button>
       
       <textarea id="liveTranscript" rows="2" placeholder="Live speech-to-text appears here..."></textarea>
 
-      <button id="submitBtn" onclick="submitAnswer()" disabled>Next Question ➡️</button>
-      <button class="secondary" onclick="finishInterview()">🏁 End & View Scorecard</button>
+      <button id="submitBtn" type="button" disabled>Next Question ➡️</button>
+      <button id="finishBtn" class="secondary" type="button">🏁 End & View Scorecard</button>
     </div>
 
     <div id="resultsPanel" class="card hidden">
       <h2>📊 Scorecard & Voice Playback</h2>
       <div id="overallSummary" class="question-box">Generating your feedback...</div>
       <div id="reviewList"></div>
-      <button onclick="location.reload()">🔄 Start New Practice</button>
+      <button type="button" onclick="location.reload()">🔄 Start New Practice</button>
     </div>
   </div>
 
@@ -205,8 +205,11 @@
 
     async function callGemini(prompt) {
       const key = document.getElementById('apiKey').value.trim();
-      const base = "https://googleapis.com";
-      const res = await fetch(base + encodeURIComponent(key), {
+      const host = "https://googleapis.com";
+      const path = "/v1beta/models/gemini-2.5-flash:generateContent?key=";
+      const endpoint = "https://" + host + path + encodeURIComponent(key);
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -223,13 +226,18 @@
       const role = document.getElementById('jobRole').value.trim();
       const context = document.getElementById('jobContext').value.trim();
 
-      if (!key || !role) return alert("Enter your Gemini API Key and Target Job Role first.");
+      if (!key || !role) {
+        alert("Enter your Gemini API Key and Target Job Role first.");
+        return;
+      }
 
       localStorage.setItem('gemini_key', key);
       localStorage.setItem('job_role', role);
       localStorage.setItem('job_context', context);
 
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+      try {
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+      } catch (e) {}
       await keepScreenAwake();
 
       document.getElementById('setupPanel').classList.add('hidden');
@@ -243,30 +251,33 @@
       const context = localStorage.getItem('job_context');
       const pastQs = sessionData.map(s => s.question).join(" | ");
 
-      document.getElementById('qCounter').innerText = `Question ${sessionData.length + 1}`;
+      document.getElementById('qCounter').innerText = "Question " + (sessionData.length + 1);
       document.getElementById('questionText').innerText = "Preparing question...";
       document.getElementById('liveTranscript').value = "";
       document.getElementById('submitBtn').disabled = true;
 
-      const prompt = `You are a hiring manager interviewing a candidate for: ${role}.
-Skills/Context: ${context}.
-Already asked: ${pastQs || "None"}.
-Ask ONE concise, realistic spoken interview question. Output ONLY the question text.`;
+      const prompt = "You are a hiring manager interviewing a candidate for: " + role + ".\n" +
+        "Skills/Context: " + context + ".\n" +
+        "Already asked: " + (pastQs || "None") + ".\n" +
+        "Ask ONE concise, realistic spoken interview question. Output ONLY the question text.";
 
       try {
         currentQuestion = await callGemini(prompt);
         document.getElementById('questionText').innerText = currentQuestion;
         speakQuestion();
       } catch (err) {
+        document.getElementById('questionText').innerText = "Error: " + err.message;
         alert("API Error: " + err.message);
       }
     }
 
     function speakQuestion() {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(currentQuestion);
-      utterance.rate = 1.0;
-      window.speechSynthesis.speak(utterance);
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(currentQuestion);
+        utterance.rate = 1.0;
+        window.speechSynthesis.speak(utterance);
+      } catch (e) {}
     }
 
     async function toggleRecording() {
@@ -274,11 +285,4 @@ Ask ONE concise, realistic spoken interview question. Output ONLY the question t
       const status = document.getElementById('statusText');
 
       if (!isRecording) {
-        window.speechSynthesis.cancel();
-        audioChunks = [];
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          mediaRecorder = new MediaRecorder(stream);
-          mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-          mediaRecorder.start();
-
+        try { window.speechSynthesis.cancel(); } catch (e) {}
