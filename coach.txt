@@ -44,7 +44,7 @@
       padding: 12px;
       border-radius: 10px;
       margin-bottom: 14px;
-      font-size: 16px; /* Prevents iOS auto-zoom */
+      font-size: 16px;
     }
     button {
       background: var(--primary);
@@ -61,7 +61,6 @@
     }
     button:active { transform: scale(0.98); }
     button:disabled { opacity: 0.45; }
-    /* Oversized thumb button for walking */
     #recordBtn {
       padding: 24px 16px;
       font-size: 1.2rem;
@@ -113,7 +112,6 @@
   <div class="container">
     <h1>🎙️ Mobile Interview Coach</h1>
 
-    <!-- SETUP PANEL -->
     <div id="setupPanel" class="card">
       <h2>Setup Your Daily Interview</h2>
       <label>Gemini API Key (Stored only on your phone)</label>
@@ -129,7 +127,6 @@
       <button class="secondary" onclick="setDailyReminder()">📅 Set Daily Phone Reminder</button>
     </div>
 
-    <!-- INTERVIEW PANEL -->
     <div id="interviewPanel" class="card hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <h2 id="qCounter" style="margin:0;">Question 1</h2>
@@ -147,7 +144,6 @@
       <button class="secondary" onclick="finishInterview()">🏁 End & View Scorecard</button>
     </div>
 
-    <!-- RESULTS PANEL -->
     <div id="resultsPanel" class="card hidden">
       <h2>📊 Scorecard & Voice Playback</h2>
       <div id="overallSummary" class="question-box">Generating your feedback...</div>
@@ -169,20 +165,18 @@
     let recognition;
     let wakeLock = null;
 
-    // Keep phone screen awake while walking & interviewing
     async function keepScreenAwake() {
       try {
         if ('wakeLock' in navigator) {
           wakeLock = await navigator.wakeLock.request('screen');
         }
-      } catch (err) { /* Ignore if battery saver blocks wakeLock */ }
+      } catch (err) {}
     }
 
-    // Mobile-safe Speech Recognition
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = false; // More reliable on mobile browsers
+      recognition.continuous = false;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
 
@@ -211,8 +205,8 @@
 
     async function callGemini(prompt) {
       const key = document.getElementById('apiKey').value.trim();
-      const url = `https://googleapis.com{key}`;
-      const res = await fetch(url, {
+      const base = "https://googleapis.com";
+      const res = await fetch(base + encodeURIComponent(key), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -235,7 +229,6 @@
       localStorage.setItem('job_role', role);
       localStorage.setItem('job_context', context);
 
-      // Unlock mobile audio engine on first user tap
       window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
       await keepScreenAwake();
 
@@ -282,3 +275,10 @@ Ask ONE concise, realistic spoken interview question. Output ONLY the question t
 
       if (!isRecording) {
         window.speechSynthesis.cancel();
+        audioChunks = [];
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+          mediaRecorder.start();
+
