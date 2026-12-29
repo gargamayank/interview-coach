@@ -19,9 +19,9 @@ audio{width:100%;margin:6px 0}
 <body>
 <div id="p1">
   <h3>Lead Data Analyst Coach</h3>
-  <input id="key" type="password" placeholder="Gemini API Key (session only)" autocomplete="off">
+  <input id="key" type="password" placeholder="Gemini API Key (saved on this phone)" autocomplete="off" oninput="saveSettings()">
   <input id="role" value="Lead Data Analyst" placeholder="Job Role" oninput="saveSettings()">
-  <select id="cat" onchange="bankIndex=0">
+  <select id="cat" onchange="bankIndex=0;usedQuestions=[]">
     <option value="All">All Categories (Screening -> Tech -> Managerial -> Case)</option>
     <option value="Screening">Screening & Background</option>
     <option value="Technical">Technical (SQL, Power BI, DAX, Modeling)</option>
@@ -75,12 +75,15 @@ var speechRec = null;
 var silenceTimer = null;
 var bankIndex = 0;
 var savedTranscript = "";
+var usedQuestions = new Array();
 function el(id) { return document.getElementById(id); }
 function saveSettings() {
+  localStorage.setItem("da_key", el("key").value.trim());
   localStorage.setItem("da_role", el("role").value.trim());
   localStorage.setItem("da_ctx", el("ctx").value.trim());
 }
 window.onload = function() {
+  el("key").value = localStorage.getItem("da_key") || "";
   if (localStorage.getItem("da_role")) el("role").value = localStorage.getItem("da_role");
   if (localStorage.getItem("da_ctx")) el("ctx").value = localStorage.getItem("da_ctx");
 };
@@ -140,6 +143,7 @@ function checkInput() {
 function startApp() {
   saveSettings();
   bankIndex = 0;
+  usedQuestions = [];
   try { window.speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (err) {}
   try { navigator.wakeLock.request("screen"); } catch (err) {}
   el("p1").className = "hide";
@@ -187,50 +191,48 @@ function loadQuestion(forceAI) {
   savedTranscript = "";
   el("nextBtn").disabled = true;
   el("sampleBox").className = "box hide";
+  var wantsDynamicQuestion = forceAI || el("key").value.trim();
   var filtered = BANK.filter(function(item) {
     return chosenCat === "All" || item.cat === chosenCat;
   });
-  if (!forceAI && bankIndex < filtered.length) {
-    var item = filtered[bankIndex];
+  if (!wantsDynamicQuestion && bankIndex < filtered.length) {
+    var localItem = filtered[bankIndex];
     bankIndex++;
-    curCat = item.cat;
-    curQ = item.q;
-    curSample = item.a;
-    el("qBadge").textContent = "Q" + (logs.length + 1) + " - " + curCat;
-    el("qBox").textContent = curQ;
-    el("sampleBox").textContent = curSample;
-    return;
-  }
-
-  if (!forceAI && filtered.length === 0) {
-    curCat = chosenCat === "All" ? "General" : chosenCat;
-    curQ = "Tell me about a challenging data analytics project you led.";
-    curSample = "Use the STAR method and emphasize your ownership, technical decisions, stakeholder impact, and measurable results.";
-  } else if (!forceAI) {
-    var fallback = filtered[(bankIndex - 1) % filtered.length];
-    curCat = fallback.cat;
-    curQ = fallback.q;
-    curSample = fallback.a;
-  }
-  if (!forceAI) {
+    curCat = localItem.cat;
+    curQ = localItem.q;
+    curSample = localItem.a;
     el("qBadge").textContent = "Q" + (logs.length + 1) + " - " + curCat;
     el("qBox").textContent = curQ;
     el("sampleBox").textContent = curSample;
     el("statusMsg").textContent = "Tap button below to speak your answer:";
     return;
   }
-
-  if (forceAI) {
-    curQ = "";
-    curSample = "";
-    el("qBox").textContent = "Generating a question...";
-    el("statusMsg").textContent = "Asking Gemini...";
+  if (!el("key").value.trim()) {
+    var fallback = filtered.length ? filtered[bankIndex % filtered.length] : BANK[0];
+    bankIndex++;
+    curCat = fallback.cat;
+    curQ = fallback.q;
+    curSample = fallback.a;
+    el("qBadge").textContent = "Q" + (logs.length + 1) + " - " + curCat;
+    el("qBox").textContent = curQ;
+    el("sampleBox").textContent = curSample;
+    el("statusMsg").textContent = "No API key entered. Using the local question bank.";
+    return;
   }
 
-  var promptText = "Create one realistic interview question for the role: " +
+  curQ = "";
+  curSample = "";
+  el("qBox").textContent = "Fetching a fresh question...";
+  el("statusMsg").textContent = "Generating a current question for " + chosenCat + "...";
+
+  var promptText = "Create one fresh, realistic, interview-ready question for the role: " +
     el("role").value.trim() + ". Category: " + chosenCat +
     ". Context: " + el("ctx").value.trim() +
-    ". Return only valid JSON with keys question and sampleAnswer.";
+    ". Use current interview practices and recent concepts for this category. " +
+    "Do not repeat any of these previously asked questions: " +
+    JSON.stringify(usedQuestions) +
+    ". Make it a question that could be asked in a real current interview. " +
+    "Return only valid JSON with keys question and sampleAnswer.";
 
   callGemini(promptText, function(err, text) {
     if (err) {
@@ -253,6 +255,7 @@ function loadQuestion(forceAI) {
         curSample = String(generated.sampleAnswer || "").trim();
         curCat = chosenCat === "All" ? "AI" : chosenCat;
         if (!curQ) throw new Error("Missing question");
+        usedQuestions.push(curQ);
       } catch (parseErr) {
         el("statusMsg").textContent = "Gemini returned invalid JSON. Using the local question bank.";
         var localItem = filtered.length ? filtered[bankIndex % filtered.length] : BANK[0];
@@ -300,6 +303,7 @@ function submitAndNext() {
   }
   if (isRec) toggleRecord();
   clearTimeout(silenceTimer);
+  if (curQ && usedQuestions.indexOf(curQ) === -1) usedQuestions.push(curQ);
   logs.push({ category: curCat, question: curQ, answer: answer, sample: curSample });
   el("statusMsg").textContent = "Answer saved.";
   loadQuestion(false);
