@@ -2,14 +2,15 @@
 <html>
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Interview Coach</title>
+<title>Data Analyst Interview Coach</title>
 <style>
-body{font-family:sans-serif;max-width:500px;margin:auto;padding:12px;background:#111;color:#eee}
-input,textarea,button{width:100%;box-sizing:border-box;margin:6px 0;padding:12px;font-size:16px}
-button{background:#2563eb;color:#fff;border:0;font-weight:bold}
+body{font-family:sans-serif;max-width:520px;margin:auto;padding:12px;background:#111;color:#eee}
+input,textarea,select,button{width:100%;box-sizing:border-box;margin:6px 0;padding:11px;font-size:16px;background:#1e1e1e;color:#fff;border:1px solid #333}
+button{background:#2563eb;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.4}
 .rec{background:#dc2626!important}
-.box{background:#222;padding:12px;margin:10px 0;border-left:4px solid #2563eb}
+.box{background:#1c1c1c;padding:12px;margin:10px 0;border-left:4px solid #2563eb;line-height:1.4}
+.tag{display:inline-block;background:#333;padding:3px 8px;font-size:12px;border-radius:4px;margin-bottom:6px;color:#38bdf8}
 audio{width:100%;margin:6px 0}
 .hide{display:none}
 </style>
@@ -17,39 +18,55 @@ audio{width:100%;margin:6px 0}
 <body>
 
 <div id="p1">
-  <h3>1. Setup</h3>
-  <input id="key" type="password" placeholder="Gemini API Key">
-  <input id="role" placeholder="Job Role (e.g. Lead Data Analyst)">
-  <textarea id="ctx" rows="2" placeholder="Skills (SQL, Power BI, Leadership...)"></textarea>
-  <label><input type="checkbox" id="walkMode" style="width:auto"> Hands-Free Walking Mode (auto-submits after 3.5s silence)</label>
+  <h3>Data Analyst Interview Setup</h3>
+  <input id="key" type="password" placeholder="Paste Gemini API Key (AIzaSy...)">
+  <input id="role" value="Lead Data Analyst" placeholder="Job Role">
+  <select id="cat">
+    <option value="All Rounds (Screening -> Technical -> Managerial -> Case)">All Rounds (Auto-Cycle)</option>
+    <option value="Screening & Background">Screening & Background</option>
+    <option value="Technical (SQL, Power BI, DAX, Data Modeling)">Technical (SQL, Power BI, DAX)</option>
+    <option value="Managerial & Stakeholder Leadership">Managerial & Stakeholder Leadership</option>
+    <option value="Business Case & Metrics">Business Case & Metrics</option>
+  </select>
+  <textarea id="ctx" rows="2">SQL (Window functions, CTEs, optimization), Power BI (DAX, star schema, RLS), Python/Excel, KPI design, stakeholder management, leading junior analysts.</textarea>
+  <label style="display:block;margin:8px 0"><input type="checkbox" id="walkMode" style="width:auto"> Hands-Free Walking Mode (auto-submits after 3.5s silence)</label>
   <button onclick="init()">Start Interview</button>
   <button onclick="remind()" style="background:#333">Set Daily Calendar Reminder</button>
 </div>
 
 <div id="p2" class="hide">
-  <b id="qNum">Q1</b> <button onclick="say(curQ)" style="width:auto;padding:4px 10px;background:#333">Replay</button>
-  <div id="qTxt" class="box">Loading...</div>
-  <div id="st" style="color:#38bdf8;font-size:14px">Ready</div>
-  <button id="recBtn" onclick="toggleRec()" style="background:#059669;padding:22px">Tap to Speak</button>
-  <textarea id="ans" rows="2" placeholder="Your spoken answer..."></textarea>
-  <button id="nxtBtn" onclick="nextQ()" disabled>Next Question</button>
-  <button onclick="end()" style="background:#333">End & Get Scorecard</button>
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <span id="qNum" class="tag">Q1</span>
+    <button onclick="say(curQ)" style="width:auto;padding:5px 12px;background:#333;font-size:14px">🔊 Speak Q</button>
+  </div>
+  <div id="qTxt" class="box">Loading question...</div>
+  
+  <button onclick="$('hintBox').classList.toggle('hide')" style="background:#333;padding:8px;font-size:14px">👁️ Toggle Practice Sample Answer</button>
+  <div id="hintBox" class="box hide" style="border-color:#10b981;font-size:14px;color:#a7f3d0">Loading sample...</div>
+
+  <div id="st" style="color:#38bdf8;font-size:14px;margin-top:8px">Tap button below to answer by voice, or type below:</div>
+  <button id="recBtn" onclick="toggleRec()" style="background:#059669;padding:20px">🎙️ Tap to Answer (Voice)</button>
+  <textarea id="ans" rows="3" placeholder="Live speech-to-text (or type your answer here)..." oninput="$('nxtBtn').disabled=!this.value.trim()"></textarea>
+  
+  <button id="nxtBtn" onclick="nextQ()" disabled>Submit & Next Question ➡️</button>
+  <button onclick="end()" style="background:#333">🏁 End & View Scorecard</button>
 </div>
 
 <div id="p3" class="hide">
-  <h3>Scorecard & Voice Review</h3>
-  <div id="sum" class="box">Grading...</div>
+  <h3>Scorecard & Voice Self-Analysis</h3>
+  <div id="sum" class="box">Grading your answers...</div>
   <div id="list"></div>
-  <button onclick="location.reload()">New Session</button>
+  <button onclick="location.reload()">Start New Session</button>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
 $('key').value = localStorage.getItem('k') || '';
-$('role').value = localStorage.getItem('r') || '';
-$('ctx').value = localStorage.getItem('c') || '';
+if(localStorage.getItem('r')) $('role').value = localStorage.getItem('r');
+if(localStorage.getItem('c')) $('ctx').value = localStorage.getItem('c');
 
-let logs = [], curQ = '', isRec = false, mr, chunks = [], sr, silenceTimer;
+let logs = [], curQ = '', curCat = '', curSample = '', isRec = false, mr, chunks = [], sr, silenceTimer;
+const roundOrder = ['Screening & Background', 'Technical (SQL, Power BI, DAX)', 'Managerial & Stakeholder Leadership', 'Business Case & Metrics'];
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SR) {
@@ -74,7 +91,8 @@ if (SR) {
 }
 
 async function ai(prompt) {
-  const url = 'https://googleapis.com' + encodeURIComponent($('key').value.trim());
+  const host = ['generativelanguage', 'googleapis', 'com'].join('.');
+  const url = 'https://' + host + '/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent($('key').value.trim());
   const r = await fetch(url, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -93,10 +111,11 @@ function say(txt) {
 }
 
 async function init() {
-  if (!$('key').value || !$('role').value) return alert('Enter API key & Role');
+  if (!$('key').value.trim()) return alert('Please paste your Gemini API Key first');
   localStorage.setItem('k', $('key').value.trim());
   localStorage.setItem('r', $('role').value.trim());
   localStorage.setItem('c', $('ctx').value.trim());
+  try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch(e){}
   try { navigator.wakeLock.request('screen'); } catch(e){}
   $('p1').className = 'hide';
   $('p2').className = '';
@@ -104,17 +123,35 @@ async function init() {
 }
 
 async function ask() {
-  $('qNum').innerText = 'Q' + (logs.length + 1);
-  $('qTxt').innerText = 'Thinking...';
+  const selected = $('cat').value;
+  curCat = selected.startsWith('All') ? roundOrder[logs.length % roundOrder.length] : selected;
+  
+  $('qNum').innerText = `Q${logs.length + 1} • ${curCat}`;
+  $('qTxt').innerText = 'Generating question...';
+  $('hintBox').className = 'box hide';
+  $('hintBox').innerText = 'Loading...';
   $('ans').value = '';
   $('nxtBtn').disabled = true;
+
   const past = logs.map(x => x.q).join(' | ');
-  const p = `Strict interviewer for ${$('role').value} (${$('ctx').value}). Asked: ${past || 'None'}. Ask 1 concise spoken question only.`;
+  const p = `Act as a strict hiring manager interviewing a ${$('role').value}.
+Category: ${curCat}.
+Skills context: ${$('ctx').value}.
+Already asked: ${past || 'None'}.
+Return ONLY valid JSON (no markdown) with two keys:
+{"question": "1 concise realistic interview question", "sample_answer": "A strong, structured 10/10 practice answer (3-5 sentences)"}`;
+
   try {
-    curQ = await ai(p);
+    const raw = (await ai(p)).replace(/```json|```/g, '').trim();
+    const res = JSON.parse(raw);
+    curQ = res.question;
+    curSample = res.sample_answer;
     $('qTxt').innerText = curQ;
+    $('hintBox').innerHTML = `<b>Practice 10/10 Answer:</b><br>${curSample}`;
     say(curQ);
-  } catch (e) { $('qTxt').innerText = 'Error: ' + e.message; }
+  } catch (e) {
+    $('qTxt').innerText = 'Error: ' + e.message;
+  }
 }
 
 async function toggleRec() {
@@ -128,18 +165,18 @@ async function toggleRec() {
       mr.start();
       isRec = true;
       if (sr) try { sr.start(); } catch(e){}
-      $('recBtn').innerText = 'Stop Recording';
+      $('recBtn').innerText = '⏹️ Stop Recording';
       $('recBtn').className = 'rec';
-      $('st').innerText = 'Listening...';
-    } catch (e) { alert('Mic permission blocked'); }
+      $('st').innerText = '🔴 Recording voice...';
+    } catch (e) { alert('Mic permission blocked. Allow mic in browser settings.'); }
   } else {
     isRec = false;
     clearTimeout(silenceTimer);
     if (mr && mr.state !== 'inactive') { mr.stop(); mr.stream.getTracks().forEach(t => t.stop()); }
     if (sr) try { sr.stop(); } catch(e){}
-    $('recBtn').innerText = 'Re-record Answer';
+    $('recBtn').innerText = '🎙️ Re-record Answer';
     $('recBtn').className = '';
-    $('st').innerText = 'Saved';
+    $('st').innerText = '✅ Voice saved';
     $('nxtBtn').disabled = false;
   }
 }
@@ -147,37 +184,49 @@ async function toggleRec() {
 async function nextQ() {
   if (isRec) await toggleRec();
   setTimeout(async () => {
-    const blob = new Blob(chunks, {type: (mr && mr.mimeType) || 'audio/mp4'});
-    logs.push({q: curQ, a: $('ans').value.trim() || '(Audio only)', url: URL.createObjectURL(blob)});
+    const blob = chunks.length ? new Blob(chunks, {type: (mr && mr.mimeType) || 'audio/mp4'}) : null;
+    logs.push({
+      cat: curCat,
+      q: curQ,
+      sample: curSample,
+      a: $('ans').value.trim() || '(Voice recorded)',
+      url: blob ? URL.createObjectURL(blob) : ''
+    });
     await ask();
   }, 300);
 }
 
 async function end() {
   if (isRec) await toggleRec();
-  if (!logs.length) return alert('Answer 1 question first');
+  if (!logs.length) return alert('Answer at least 1 question first');
   $('p2').className = 'hide';
   $('p3').className = '';
-  const txt = logs.map((x, i) => `Q${i+1}: ${x.q}\nA: ${x.a}`).join('\n\n');
-  const p = `Grade this ${$('role').value} interview. Return pure JSON only: {"score":"X/10","summary":"2 sentences","items":[{"s":"X/10","mistake":"flaws","better":"10/10 answer"}]}\n\n${txt}`;
+  
+  const txt = logs.map((x, i) => `Q${i+1} [${x.cat}]: ${x.q}\nCandidate Answer: ${x.a}`).join('\n\n');
+  const p = `Evaluate this ${$('role').value} interview. Return ONLY valid JSON (no markdown):
+{"score":"X/10","summary":"2-3 sentences on strengths & main gaps","items":[{"s":"X/10","mistake":"Specific flaws or missing technical/leadership points","better":"10/10 improved answer"}]}
+
+Transcript:
+${txt}`;
+
   try {
     const raw = (await ai(p)).replace(/```json|```/g, '').trim();
     const rep = JSON.parse(raw);
-    $('sum').innerHTML = `<b>Overall: ${rep.score}</b><br>${rep.summary}`;
+    $('sum').innerHTML = `<b>Overall Score: ${rep.score}</b><br>${rep.summary}`;
     $('list').innerHTML = '';
     logs.forEach((x, i) => {
       const r = rep.items[i] || {};
       const d = document.createElement('div');
       d.className = 'box';
-      d.innerHTML = `<b>Q${i+1} (${r.s || '-'}):</b> ${x.q}<br><small>You: ${x.a}</small><audio controls src="${x.url}"></audio><div style="color:#fca5a5">Mistake: ${r.mistake}</div><div style="color:#6ee7b7">Better: ${r.better}</div>`;
+      const audioHtml = x.url ? `<audio controls src="${x.url}"></audio>` : '';
+      d.innerHTML = `<span class="tag">${x.cat} • Score: ${r.s || '-'}</span><br>
+        <b>Q${i+1}: ${x.q}</b><br>
+        <small style="color:#aaa">Your Answer: ${x.a}</small>
+        ${audioHtml}
+        <div style="color:#fca5a5;margin-top:6px"><b>Mistakes:</b> ${r.mistake}</div>
+        <div style="color:#6ee7b7;margin-top:6px"><b>10/10 Answer:</b> ${r.better || x.sample}</div>`;
       $('list').appendChild(d);
     });
   } catch (e) { $('sum').innerText = 'Error: ' + e.message; }
 }
 
-function remind() {
-  window.open('https://google.com' + encodeURIComponent(location.href) + '&recur=RRULE:FREQ=DAILY');
-}
-</script>
-</body>
-</html>
