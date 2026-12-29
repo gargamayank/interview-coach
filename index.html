@@ -19,9 +19,9 @@ audio{width:100%;margin:6px 0}
 <body>
 <div id="p1">
   <h3>Lead Data Analyst Coach</h3>
-  <input id="key" type="password" placeholder="Gemini API Key (Auto-saves here)" oninput="saveSettings()">
+  <input id="key" type="password" placeholder="Gemini API Key (session only)" autocomplete="off">
   <input id="role" value="Lead Data Analyst" placeholder="Job Role" oninput="saveSettings()">
-  <select id="cat">
+  <select id="cat" onchange="bankIndex=0">
     <option value="All">All Categories (Screening -> Tech -> Managerial -> Case)</option>
     <option value="Screening">Screening & Background</option>
     <option value="Technical">Technical (SQL, Power BI, DAX, Modeling)</option>
@@ -77,12 +77,10 @@ var bankIndex = 0;
 var savedTranscript = "";
 function el(id) { return document.getElementById(id); }
 function saveSettings() {
-  localStorage.setItem("da_key", el("key").value.trim());
   localStorage.setItem("da_role", el("role").value.trim());
   localStorage.setItem("da_ctx", el("ctx").value.trim());
 }
 window.onload = function() {
-  el("key").value = localStorage.getItem("da_key") || "";
   if (localStorage.getItem("da_role")) el("role").value = localStorage.getItem("da_role");
   if (localStorage.getItem("da_ctx")) el("ctx").value = localStorage.getItem("da_ctx");
 };
@@ -141,6 +139,7 @@ function checkInput() {
 }
 function startApp() {
   saveSettings();
+  bankIndex = 0;
   try { window.speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (err) {}
   try { navigator.wakeLock.request("screen"); } catch (err) {}
   el("p1").className = "hide";
@@ -153,22 +152,30 @@ function callGemini(promptText, callback) {
     callback("NO_KEY", null);
     return;
   }
-  var domain = "generativelanguage" + "." + "googleapis" + "." + "com";
-  var fullUrl = "https://" + domain + "/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
+  var fullUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
   fetch(fullUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey
+    },
     body: JSON.stringify({
       contents: [{ parts: [{ text: promptText }] }]
     })
   })
-  .then(function(res) { return res.json(); })
+  .then(function(res) {
+    if (!res.ok) return res.json().then(function(data) {
+      throw new Error(data.error && data.error.message ? data.error.message : "Gemini request failed");
+    });
+    return res.json();
+  })
   .then(function(data) {
-    if (data.error) {
-      callback(data.error.message, null);
-    } else {
-      callback(null, data.candidates[0].content.parts[0].text);
-    }
+    var text = data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      data.candidates[0].content.parts &&
+      data.candidates[0].content.parts[0].text;
+    callback(text ? null : "Gemini returned no answer", text || null);
   })
   .catch(function(err) {
     callback(err.message, null);
@@ -187,3 +194,189 @@ function loadQuestion(forceAI) {
     var item = filtered[bankIndex];
     bankIndex++;
     curCat = item.cat;
+    curQ = item.q;
+    curSample = item.a;
+    el("qBadge").textContent = "Q" + (logs.length + 1) + " - " + curCat;
+    el("qBox").textContent = curQ;
+    el("sampleBox").textContent = curSample;
+    return;
+  }
+
+  if (!forceAI && filtered.length === 0) {
+    curCat = chosenCat === "All" ? "General" : chosenCat;
+    curQ = "Tell me about a challenging data analytics project you led.";
+    curSample = "Use the STAR method and emphasize your ownership, technical decisions, stakeholder impact, and measurable results.";
+  } else if (!forceAI) {
+    var fallback = filtered[(bankIndex - 1) % filtered.length];
+    curCat = fallback.cat;
+    curQ = fallback.q;
+    curSample = fallback.a;
+  }
+  if (!forceAI) {
+    el("qBadge").textContent = "Q" + (logs.length + 1) + " - " + curCat;
+    el("qBox").textContent = curQ;
+    el("sampleBox").textContent = curSample;
+    el("statusMsg").textContent = "Tap button below to speak your answer:";
+    return;
+  }
+
+  if (forceAI) {
+    curQ = "";
+    curSample = "";
+    el("qBox").textContent = "Generating a question...";
+    el("statusMsg").textContent = "Asking Gemini...";
+  }
+
+  var promptText = "Create one realistic interview question for the role: " +
+    el("role").value.trim() + ". Category: " + chosenCat +
+    ". Context: " + el("ctx").value.trim() +
+    ". Return only valid JSON with keys question and sampleAnswer.";
+
+  callGemini(promptText, function(err, text) {
+    if (err) {
+      if (err === "NO_KEY") {
+        el("statusMsg").textContent = "No API key entered. Using the local question bank.";
+      } else {
+        el("statusMsg").textContent = "Could not generate an AI question: " + err;
+      }
+      if (!curQ) {
+        var localItem = filtered.length ? filtered[bankIndex % filtered.length] : BANK[0];
+        curCat = localItem.cat;
+        curQ = localItem.q;
+        curSample = localItem.a;
+        bankIndex++;
+      }
+    } else {
+      try {
+        var generated = JSON.parse(stripFences(text));
+        curQ = String(generated.question || "").trim();
+        curSample = String(generated.sampleAnswer || "").trim();
+        curCat = chosenCat === "All" ? "AI" : chosenCat;
+        if (!curQ) throw new Error("Missing question");
+      } catch (parseErr) {
+        el("statusMsg").textContent = "Gemini returned invalid JSON. Using the local question bank.";
+        var localItem = filtered.length ? filtered[bankIndex % filtered.length] : BANK[0];
+        curCat = localItem.cat;
+        curQ = localItem.q;
+        curSample = localItem.a;
+        bankIndex++;
+      }
+    }
+
+    el("qBadge").textContent = "Q" + (logs.length + 1) + " - " + curCat;
+    el("qBox").textContent = curQ;
+    el("sampleBox").textContent = curSample;
+  });
+}
+function toggleRecord() {
+  if (!speechRec) {
+    el("statusMsg").textContent = "Speech recognition is not supported in this browser.";
+    return;
+  }
+  if (isRec) {
+    isRec = false;
+    clearTimeout(silenceTimer);
+    try { speechRec.stop(); } catch (err) {}
+    el("recBtn").textContent = "Tap to Speak Answer";
+    el("recBtn").className = "";
+    el("statusMsg").textContent = "Recording stopped.";
+    checkInput();
+    return;
+  }
+
+  isRec = true;
+  el("recBtn").textContent = "Stop Recording";
+  el("recBtn").className = "rec";
+  el("statusMsg").textContent = "Listening...";
+  try { speechRec.start(); } catch (err) {
+    el("statusMsg").textContent = "Could not start speech recognition.";
+  }
+}
+function submitAndNext() {
+  var answer = el("ansBox").value.trim();
+  if (!answer) {
+    el("nextBtn").disabled = true;
+    return;
+  }
+  if (isRec) toggleRecord();
+  clearTimeout(silenceTimer);
+  logs.push({ category: curCat, question: curQ, answer: answer, sample: curSample });
+  el("statusMsg").textContent = "Answer saved.";
+  loadQuestion(false);
+}
+function finishAll() {
+  if (isRec) toggleRecord();
+  clearTimeout(silenceTimer);
+  el("p2").className = "hide";
+  el("p3").className = "";
+  el("summaryBox").textContent = "Grading your interview...";
+  el("reviewList").replaceChildren();
+
+  if (logs.length === 0) {
+    el("summaryBox").textContent = "No answers recorded yet.";
+    return;
+  }
+
+  logs.forEach(function(entry, index) {
+    var box = document.createElement("div");
+    box.className = "box";
+    var heading = document.createElement("strong");
+    heading.textContent = "Q" + (index + 1) + " - " + entry.category;
+    var answer = document.createElement("div");
+    answer.textContent = "Answer: " + entry.answer;
+    box.appendChild(heading);
+    box.appendChild(answer);
+    el("reviewList").appendChild(box);
+  });
+
+  var promptText = "Score this interview for " + el("role").value.trim() +
+    " from 1 to 10. Give a short overall summary, strengths, weaknesses, and three actions. " +
+    "Questions and answers:\n" + logs.map(function(entry, index) {
+      return "Q" + (index + 1) + ": " + entry.question + "\nA: " + entry.answer;
+    }).join("\n\n");
+
+  callGemini(promptText, function(err, text) {
+    if (err) {
+      el("summaryBox").textContent = err === "NO_KEY"
+        ? "Session complete. Enter a Gemini API key to receive an AI scorecard."
+        : "Session complete, but the scorecard request failed: " + err;
+    } else {
+      el("summaryBox").textContent = text;
+    }
+  });
+}
+function setReminder() {
+  var now = new Date();
+  var start = new Date(now);
+  start.setDate(start.getDate() + 1);
+  start.setHours(18, 0, 0, 0);
+  var end = new Date(start.getTime() + 30 * 60 * 1000);
+  function format(date) {
+    return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  }
+  var ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "UID:" + Date.now() + "@interview-coach",
+    "DTSTAMP:" + format(new Date()),
+    "DTSTART:" + format(start),
+    "DTEND:" + format(end),
+    "SUMMARY:Daily Interview Practice",
+    "DESCRIPTION:Practice for your next interview.",
+    "END:VEVENT",
+    "END:VCALENDAR"
+  ].join("\r\n");
+  var blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  var url = URL.createObjectURL(blob);
+  var link = document.createElement("a");
+  link.href = url;
+  link.download = "interview-practice.ics";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
