@@ -1,232 +1,189 @@
 <!DOCTYPE html>
 <html>
 <head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Data Analyst Interview Coach</title>
+<title>Lead Data Analyst Interview Coach</title>
 <style>
 body{font-family:sans-serif;max-width:520px;margin:auto;padding:12px;background:#111;color:#eee}
-input,textarea,select,button{width:100%;box-sizing:border-box;margin:6px 0;padding:11px;font-size:16px;background:#1e1e1e;color:#fff;border:1px solid #333}
+input,textarea,select,button{width:100%;box-sizing:border-box;margin:6px 0;padding:12px;font-size:16px;background:#1e1e1e;color:#fff;border:1px solid #333}
 button{background:#2563eb;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.4}
 .rec{background:#dc2626!important}
-.box{background:#1c1c1c;padding:12px;margin:10px 0;border-left:4px solid #2563eb;line-height:1.4}
-.tag{display:inline-block;background:#333;padding:3px 8px;font-size:12px;border-radius:4px;margin-bottom:6px;color:#38bdf8}
+.box{background:#1c1c1c;padding:12px;margin:10px 0;border-left:4px solid #2563eb;line-height:1.45}
+.tag{display:inline-block;background:#333;padding:4px 8px;font-size:12px;margin-bottom:6px;color:#38bdf8}
 audio{width:100%;margin:6px 0}
 .hide{display:none}
 </style>
 </head>
 <body>
-
 <div id="p1">
-  <h3>Data Analyst Interview Setup</h3>
-  <input id="key" type="password" placeholder="Paste Gemini API Key (AIzaSy...)">
-  <input id="role" value="Lead Data Analyst" placeholder="Job Role">
+  <h3>Lead Data Analyst Coach</h3>
+  <input id="key" type="password" placeholder="Gemini API Key (Auto-saves here)" oninput="saveSettings()">
+  <input id="role" value="Lead Data Analyst" placeholder="Job Role" oninput="saveSettings()">
   <select id="cat">
-    <option value="All Rounds (Screening -> Technical -> Managerial -> Case)">All Rounds (Auto-Cycle)</option>
-    <option value="Screening & Background">Screening & Background</option>
-    <option value="Technical (SQL, Power BI, DAX, Data Modeling)">Technical (SQL, Power BI, DAX)</option>
-    <option value="Managerial & Stakeholder Leadership">Managerial & Stakeholder Leadership</option>
-    <option value="Business Case & Metrics">Business Case & Metrics</option>
+    <option value="All">All Categories (Screening -> Tech -> Managerial -> Case)</option>
+    <option value="Screening">Screening & Background</option>
+    <option value="Technical">Technical (SQL, Power BI, DAX, Modeling)</option>
+    <option value="Managerial">Managerial & Stakeholder Leadership</option>
+    <option value="Case">Business Case & Metrics</option>
   </select>
-  <textarea id="ctx" rows="2">SQL (Window functions, CTEs, optimization), Power BI (DAX, star schema, RLS), Python/Excel, KPI design, stakeholder management, leading junior analysts.</textarea>
+  <textarea id="ctx" rows="2" oninput="saveSettings()">SQL (Window functions, CTEs, query tuning), Power BI (DAX, Star Schema, RLS), Python, KPI frameworks, leading analysts.</textarea>
   <label style="display:block;margin:8px 0"><input type="checkbox" id="walkMode" style="width:auto"> Hands-Free Walking Mode (auto-submits after 3.5s silence)</label>
-  <button onclick="init()">Start Interview</button>
-  <button onclick="remind()" style="background:#333">Set Daily Calendar Reminder</button>
+  <button onclick="startApp()">Start Voice Interview</button>
+  <button onclick="setReminder()" style="background:#333">Set Daily Calendar Reminder</button>
 </div>
-
 <div id="p2" class="hide">
   <div style="display:flex;justify-content:space-between;align-items:center">
-    <span id="qNum" class="tag">Q1</span>
-    <button onclick="say(curQ)" style="width:auto;padding:5px 12px;background:#333;font-size:14px">🔊 Speak Q</button>
+    <span id="qBadge" class="tag">Q1</span>
+    <button onclick="speakText(curQ)" style="width:auto;padding:6px 12px;background:#333;font-size:14px">Speak Q</button>
   </div>
-  <div id="qTxt" class="box">Loading question...</div>
-  
-  <button onclick="$('hintBox').classList.toggle('hide')" style="background:#333;padding:8px;font-size:14px">👁️ Toggle Practice Sample Answer</button>
-  <div id="hintBox" class="box hide" style="border-color:#10b981;font-size:14px;color:#a7f3d0">Loading sample...</div>
-
-  <div id="st" style="color:#38bdf8;font-size:14px;margin-top:8px">Tap button below to answer by voice, or type below:</div>
-  <button id="recBtn" onclick="toggleRec()" style="background:#059669;padding:20px">🎙️ Tap to Answer (Voice)</button>
-  <textarea id="ans" rows="3" placeholder="Live speech-to-text (or type your answer here)..." oninput="$('nxtBtn').disabled=!this.value.trim()"></textarea>
-  
-  <button id="nxtBtn" onclick="nextQ()" disabled>Submit & Next Question ➡️</button>
-  <button onclick="end()" style="background:#333">🏁 End & View Scorecard</button>
+  <div id="qBox" class="box">Loading...</div>
+  <div style="display:flex;gap:6px">
+    <button onclick="toggleSample()" style="background:#333;padding:9px;font-size:14px">Show/Hide Sample Answer</button>
+    <button onclick="loadQuestion(true)" style="background:#333;padding:9px;font-size:14px">New AI Question</button>
+  </div>
+  <div id="sampleBox" class="box hide" style="border-color:#10b981;color:#a7f3d0;font-size:14px"></div>
+  <div id="statusMsg" style="color:#38bdf8;font-size:14px;margin-top:8px">Tap button below to speak your answer:</div>
+  <button id="recBtn" onclick="toggleRecord()" style="background:#059669;padding:20px">Tap to Speak Answer</button>
+  <textarea id="ansBox" rows="3" placeholder="Live voice-to-text appears here (or type answer)..." oninput="checkInput()"></textarea>
+  <button id="nextBtn" onclick="submitAndNext()" disabled>Submit & Next Question</button>
+  <button onclick="finishAll()" style="background:#333">End Interview & Score Me</button>
 </div>
-
 <div id="p3" class="hide">
-  <h3>Scorecard & Voice Self-Analysis</h3>
-  <div id="sum" class="box">Grading your answers...</div>
-  <div id="list"></div>
+  <h3>Scorecard & Voice Review</h3>
+  <div id="summaryBox" class="box">Grading your interview...</div>
+  <div id="reviewList"></div>
   <button onclick="location.reload()">Start New Session</button>
 </div>
-
 <script>
-const $ = id => document.getElementById(id);
-$('key').value = localStorage.getItem('k') || '';
-if(localStorage.getItem('r')) $('role').value = localStorage.getItem('r');
-if(localStorage.getItem('c')) $('ctx').value = localStorage.getItem('c');
-
-let logs = [], curQ = '', curCat = '', curSample = '', isRec = false, mr, chunks = [], sr, silenceTimer;
-const roundOrder = ['Screening & Background', 'Technical (SQL, Power BI, DAX)', 'Managerial & Stakeholder Leadership', 'Business Case & Metrics'];
-
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+var BANK = [
+  {cat: "Screening", q: "Walk me through your experience leading data analytics projects from raw data to executive decision-making.", a: "Over the past few years as a Data Analyst, I have owned end-to-end BI pipelines—from gathering vague business KPIs with VPs, modeling star schemas in SQL, to building automated Power BI dashboards. Recently, I led a 3-analyst initiative to unify churn metrics across sales and product, reducing reporting lag by 80% and helping leadership cut quarterly churn by 4%."},
+  {cat: "Technical", q: "How do you optimize a slow Power BI report connected to a large SQL table with millions of rows?", a: "First, I check the Performance Analyzer in Power BI to isolate whether the bottleneck is DAX calculation or SQL query folding. On the data side, I push transformations upstream into SQL views, enforce a clean Star Schema instead of flat tables, remove high-cardinality unused columns, and replace row-by-row iterators like SUMX with simple measures or pre-aggregated summary tables."},
+  {cat: "Technical", q: "Explain the difference between RANK, DENSE_RANK, and ROW_NUMBER in SQL, and give a real business use case.", a: "ROW_NUMBER assigns a unique sequential integer even for ties; RANK leaves gaps after ties; DENSE_RANK assigns the same rank to ties without gaps. For example, to find the top 3 highest-revenue products per region where tied products should both be included, I partition by region, order by revenue descending, and filter where DENSE_RANK is less than or equal to 3."},
+  {cat: "Managerial", q: "Tell me about a time a senior stakeholder disagreed with your data findings. How did you handle it?", a: "A sales director once disputed my dashboard showing a 12% drop in lead conversion because it conflicted with their manual spreadsheet. Instead of getting defensive, I walked through the exact SQL join logic and definitions with them side-by-side. We discovered their sheet double-counted re-engaged leads; aligning on a single definition built trust and made our dashboard the official source of truth."},
+  {cat: "Case", q: "Daily active users dropped by 8% yesterday on our flagship product. How do you investigate the root cause?", a: "I follow a structured funnel check: first, verify data pipeline health and logging bugs so we know the drop is real. Second, segment the drop by platform (iOS, Android, Web), geography, and user cohort (new vs. returning). Third, correlate the timeline with recent app releases, marketing changes, or external outages before presenting targeted hypotheses to product leadership."}
+];
+var logs = new Array();
+var curQ = "";
+var curCat = "";
+var curSample = "";
+var isRec = false;
+var mediaRec = null;
+var audioChunks = new Array();
+var speechRec = null;
+var silenceTimer = null;
+var bankIndex = 0;
+var savedTranscript = "";
+function el(id) { return document.getElementById(id); }
+function saveSettings() {
+  localStorage.setItem("da_key", el("key").value.trim());
+  localStorage.setItem("da_role", el("role").value.trim());
+  localStorage.setItem("da_ctx", el("ctx").value.trim());
+}
+window.onload = function() {
+  el("key").value = localStorage.getItem("da_key") || "";
+  if (localStorage.getItem("da_role")) el("role").value = localStorage.getItem("da_role");
+  if (localStorage.getItem("da_ctx")) el("ctx").value = localStorage.getItem("da_ctx");
+};
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SR) {
-  sr = new SR();
-  sr.continuous = false;
-  sr.interimResults = true;
-  let finalTxt = '';
-  sr.onresult = e => {
+  speechRec = new SR();
+  speechRec.continuous = false;
+  speechRec.interimResults = true;
+  speechRec.lang = "en-US";
+  speechRec.onresult = function(e) {
     clearTimeout(silenceTimer);
-    let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (e.results[i].isFinal) finalTxt += e.results[i][0].transcript + ' ';
-      else interim += e.results[i][0].transcript;
+    var interim = "";
+    for (var i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) {
+        savedTranscript += e.results[i][0].transcript + " ";
+      } else {
+        interim += e.results[i][0].transcript;
+      }
     }
-    $('ans').value = (finalTxt + interim).trim();
-    $('nxtBtn').disabled = false;
-    if ($('walkMode').checked && isRec) {
-      silenceTimer = setTimeout(() => { if (isRec) nextQ(); }, 3500);
+    el("ansBox").value = (savedTranscript + interim).trim();
+    el("nextBtn").disabled = false;
+    if (el("walkMode").checked && isRec) {
+      silenceTimer = setTimeout(function() {
+        if (isRec) submitAndNext();
+      }, 3500);
     }
   };
-  sr.onend = () => { if (isRec) try { sr.start(); } catch(e){} else finalTxt = ''; };
+  speechRec.onend = function() {
+    if (isRec) {
+      try { speechRec.start(); } catch (err) {}
+    }
+  };
 }
-
-async function ai(prompt) {
-  const host = ['generativelanguage', 'googleapis', 'com'].join('.');
-  const url = 'https://' + host + '/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent($('key').value.trim());
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({contents: [{parts: [{text: prompt}]}]})
+function stripFences(str) {
+  var tick = String.fromCharCode(96);
+  var fence = tick + tick + tick;
+  return str.split(fence + "json").join("").split(fence).join("").trim();
+}
+function speakText(txt) {
+  try {
+    window.speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(txt);
+    u.rate = 1.0;
+    u.onend = function() {
+      if (el("walkMode").checked && !isRec) toggleRecord();
+    };
+    window.speechSynthesis.speak(u);
+  } catch (err) {}
+}
+function toggleSample() {
+  var box = el("sampleBox");
+  box.className = (box.className.indexOf("hide") !== -1) ? "box" : "box hide";
+}
+function checkInput() {
+  el("nextBtn").disabled = (el("ansBox").value.trim().length === 0);
+}
+function startApp() {
+  saveSettings();
+  try { window.speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (err) {}
+  try { navigator.wakeLock.request("screen"); } catch (err) {}
+  el("p1").className = "hide";
+  el("p2").className = "";
+  loadQuestion(false);
+}
+function callGemini(promptText, callback) {
+  var apiKey = el("key").value.trim();
+  if (!apiKey) {
+    callback("NO_KEY", null);
+    return;
+  }
+  var domain = "generativelanguage" + "." + "googleapis" + "." + "com";
+  var fullUrl = "https://" + domain + "/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
+  fetch(fullUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: promptText }] }]
+    })
+  })
+  .then(function(res) { return res.json(); })
+  .then(function(data) {
+    if (data.error) {
+      callback(data.error.message, null);
+    } else {
+      callback(null, data.candidates[0].content.parts[0].text);
+    }
+  })
+  .catch(function(err) {
+    callback(err.message, null);
   });
-  const d = await r.json();
-  if (d.error) throw new Error(d.error.message);
-  return d.candidates[0].content.parts[0].text;
 }
-
-function say(txt) {
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(txt);
-  u.onend = () => { if ($('walkMode').checked && !isRec) toggleRec(); };
-  speechSynthesis.speak(u);
-}
-
-async function init() {
-  if (!$('key').value.trim()) return alert('Please paste your Gemini API Key first');
-  localStorage.setItem('k', $('key').value.trim());
-  localStorage.setItem('r', $('role').value.trim());
-  localStorage.setItem('c', $('ctx').value.trim());
-  try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch(e){}
-  try { navigator.wakeLock.request('screen'); } catch(e){}
-  $('p1').className = 'hide';
-  $('p2').className = '';
-  await ask();
-}
-
-async function ask() {
-  const selected = $('cat').value;
-  curCat = selected.startsWith('All') ? roundOrder[logs.length % roundOrder.length] : selected;
-  
-  $('qNum').innerText = `Q${logs.length + 1} • ${curCat}`;
-  $('qTxt').innerText = 'Generating question...';
-  $('hintBox').className = 'box hide';
-  $('hintBox').innerText = 'Loading...';
-  $('ans').value = '';
-  $('nxtBtn').disabled = true;
-
-  const past = logs.map(x => x.q).join(' | ');
-  const p = `Act as a strict hiring manager interviewing a ${$('role').value}.
-Category: ${curCat}.
-Skills context: ${$('ctx').value}.
-Already asked: ${past || 'None'}.
-Return ONLY valid JSON (no markdown) with two keys:
-{"question": "1 concise realistic interview question", "sample_answer": "A strong, structured 10/10 practice answer (3-5 sentences)"}`;
-
-  try {
-    const raw = (await ai(p)).replace(/```json|```/g, '').trim();
-    const res = JSON.parse(raw);
-    curQ = res.question;
-    curSample = res.sample_answer;
-    $('qTxt').innerText = curQ;
-    $('hintBox').innerHTML = `<b>Practice 10/10 Answer:</b><br>${curSample}`;
-    say(curQ);
-  } catch (e) {
-    $('qTxt').innerText = 'Error: ' + e.message;
-  }
-}
-
-async function toggleRec() {
-  if (!isRec) {
-    speechSynthesis.cancel();
-    chunks = [];
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({audio: true});
-      mr = new MediaRecorder(s);
-      mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-      mr.start();
-      isRec = true;
-      if (sr) try { sr.start(); } catch(e){}
-      $('recBtn').innerText = '⏹️ Stop Recording';
-      $('recBtn').className = 'rec';
-      $('st').innerText = '🔴 Recording voice...';
-    } catch (e) { alert('Mic permission blocked. Allow mic in browser settings.'); }
-  } else {
-    isRec = false;
-    clearTimeout(silenceTimer);
-    if (mr && mr.state !== 'inactive') { mr.stop(); mr.stream.getTracks().forEach(t => t.stop()); }
-    if (sr) try { sr.stop(); } catch(e){}
-    $('recBtn').innerText = '🎙️ Re-record Answer';
-    $('recBtn').className = '';
-    $('st').innerText = '✅ Voice saved';
-    $('nxtBtn').disabled = false;
-  }
-}
-
-async function nextQ() {
-  if (isRec) await toggleRec();
-  setTimeout(async () => {
-    const blob = chunks.length ? new Blob(chunks, {type: (mr && mr.mimeType) || 'audio/mp4'}) : null;
-    logs.push({
-      cat: curCat,
-      q: curQ,
-      sample: curSample,
-      a: $('ans').value.trim() || '(Voice recorded)',
-      url: blob ? URL.createObjectURL(blob) : ''
-    });
-    await ask();
-  }, 300);
-}
-
-async function end() {
-  if (isRec) await toggleRec();
-  if (!logs.length) return alert('Answer at least 1 question first');
-  $('p2').className = 'hide';
-  $('p3').className = '';
-  
-  const txt = logs.map((x, i) => `Q${i+1} [${x.cat}]: ${x.q}\nCandidate Answer: ${x.a}`).join('\n\n');
-  const p = `Evaluate this ${$('role').value} interview. Return ONLY valid JSON (no markdown):
-{"score":"X/10","summary":"2-3 sentences on strengths & main gaps","items":[{"s":"X/10","mistake":"Specific flaws or missing technical/leadership points","better":"10/10 improved answer"}]}
-
-Transcript:
-${txt}`;
-
-  try {
-    const raw = (await ai(p)).replace(/```json|```/g, '').trim();
-    const rep = JSON.parse(raw);
-    $('sum').innerHTML = `<b>Overall Score: ${rep.score}</b><br>${rep.summary}`;
-    $('list').innerHTML = '';
-    logs.forEach((x, i) => {
-      const r = rep.items[i] || {};
-      const d = document.createElement('div');
-      d.className = 'box';
-      const audioHtml = x.url ? `<audio controls src="${x.url}"></audio>` : '';
-      d.innerHTML = `<span class="tag">${x.cat} • Score: ${r.s || '-'}</span><br>
-        <b>Q${i+1}: ${x.q}</b><br>
-        <small style="color:#aaa">Your Answer: ${x.a}</small>
-        ${audioHtml}
-        <div style="color:#fca5a5;margin-top:6px"><b>Mistakes:</b> ${r.mistake}</div>
-        <div style="color:#6ee7b7;margin-top:6px"><b>10/10 Answer:</b> ${r.better || x.sample}</div>`;
-      $('list').appendChild(d);
-    });
-  } catch (e) { $('sum').innerText = 'Error: ' + e.message; }
-}
-
+function loadQuestion(forceAI) {
+  var chosenCat = el("cat").value;
+  el("ansBox").value = "";
+  savedTranscript = "";
+  el("nextBtn").disabled = true;
+  el("sampleBox").className = "box hide";
+  var filtered = BANK.filter(function(item) {
+    return chosenCat === "All" || item.cat === chosenCat;
+  });
+  if (!forceAI && bankIndex < filtered.length) {
+    var item = filtered[bankIndex];
+    bankIndex++;
+    curCat = item.cat;
