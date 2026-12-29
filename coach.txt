@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Voice Interview Coach</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card: #151c2c;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --danger: #ef4444;
+      --success: #10b981;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 16px;
+      padding-bottom: 40px;
+    }
+    .container { max-width: 540px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 14px 0; text-align: center; }
+    h2 { font-size: 1.15rem; margin: 0 0 12px 0; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input, textarea {
+      width: 100%;
+      background: #090d16;
+      border: 1px solid #2d3748;
+      color: var(--text);
+      padding: 12px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+      font-size: 16px; /* Prevents iOS auto-zoom */
+    }
+    button {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 16px;
+      border-radius: 12px;
+      font-size: 1.05rem;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      margin-bottom: 12px;
+      touch-action: manipulation;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.45; }
+    /* Oversized thumb button for walking */
+    #recordBtn {
+      padding: 24px 16px;
+      font-size: 1.2rem;
+      border-radius: 16px;
+      background: var(--success);
+    }
+    #recordBtn.recording {
+      background: var(--danger);
+      animation: pulse 1.2s infinite;
+    }
+    button.secondary { background: #263147; padding: 14px; font-size: 0.95rem; }
+    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.75; } 100% { opacity: 1; } }
+    .question-box {
+      font-size: 1.15rem;
+      line-height: 1.5;
+      background: #090d16;
+      padding: 16px;
+      border-left: 4px solid var(--primary);
+      border-radius: 8px;
+      margin-bottom: 14px;
+    }
+    .status {
+      font-size: 0.9rem;
+      color: #38bdf8;
+      text-align: center;
+      margin-bottom: 12px;
+      font-weight: 500;
+    }
+    .review-item {
+      border-top: 1px solid #2d3748;
+      padding-top: 16px;
+      margin-top: 16px;
+      line-height: 1.5;
+    }
+    .badge {
+      display: inline-block;
+      background: var(--primary);
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-weight: bold;
+      font-size: 0.85rem;
+      margin-bottom: 8px;
+    }
+    audio { width: 100%; margin: 10px 0; height: 42px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🎙️ Mobile Interview Coach</h1>
+
+    <!-- SETUP PANEL -->
+    <div id="setupPanel" class="card">
+      <h2>Setup Your Daily Interview</h2>
+      <label>Gemini API Key (Stored only on your phone)</label>
+      <input type="password" id="apiKey" placeholder="AIzaSy..." />
+
+      <label>Target Job Role</label>
+      <input type="text" id="jobRole" placeholder="e.g., Data Analyst, Product Manager" />
+
+      <label>Skills / Resume Highlights (Optional)</label>
+      <textarea id="jobContext" rows="3" placeholder="Paste key skills or focus topics..."></textarea>
+
+      <button onclick="startInterview()">🚀 Start Voice Interview</button>
+      <button class="secondary" onclick="setDailyReminder()">📅 Set Daily Phone Reminder</button>
+    </div>
+
+    <!-- INTERVIEW PANEL -->
+    <div id="interviewPanel" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 id="qCounter" style="margin:0;">Question 1</h2>
+        <button class="secondary" style="width:auto; padding:8px 14px; margin:0;" onclick="speakQuestion()">🔊 Replay</button>
+      </div>
+      
+      <div id="questionText" class="question-box">Loading question...</div>
+      <div id="statusText" class="status">Tap the green button below to speak</div>
+
+      <button id="recordBtn" onclick="toggleRecording()">🎙️ Tap to Answer</button>
+      
+      <textarea id="liveTranscript" rows="2" placeholder="Live speech-to-text appears here..."></textarea>
+
+      <button id="submitBtn" onclick="submitAnswer()" disabled>Next Question ➡️</button>
+      <button class="secondary" onclick="finishInterview()">🏁 End & View Scorecard</button>
+    </div>
+
+    <!-- RESULTS PANEL -->
+    <div id="resultsPanel" class="card hidden">
+      <h2>📊 Scorecard & Voice Playback</h2>
+      <div id="overallSummary" class="question-box">Generating your feedback...</div>
+      <div id="reviewList"></div>
+      <button onclick="location.reload()">🔄 Start New Practice</button>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('apiKey').value = localStorage.getItem('gemini_key') || '';
+    document.getElementById('jobRole').value = localStorage.getItem('job_role') || '';
+    document.getElementById('jobContext').value = localStorage.getItem('job_context') || '';
+
+    let sessionData = [];
+    let currentQuestion = "";
+    let isRecording = false;
+    let mediaRecorder;
+    let audioChunks = [];
+    let recognition;
+    let wakeLock = null;
+
+    // Keep phone screen awake while walking & interviewing
+    async function keepScreenAwake() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) { /* Ignore if battery saver blocks wakeLock */ }
+    }
+
+    // Mobile-safe Speech Recognition
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.continuous = false; // More reliable on mobile browsers
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+
+      let finalTranscript = '';
+      recognition.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript + ' ';
+          } else {
+            interim += event.results[i][0].transcript;
+          }
+        }
+        document.getElementById('liveTranscript').value = (finalTranscript + interim).trim();
+        document.getElementById('submitBtn').disabled = false;
+      };
+
+      recognition.onend = () => {
+        if (isRecording) {
+          try { recognition.start(); } catch(e) {}
+        } else {
+          finalTranscript = '';
+        }
+      };
+    }
+
+    async function callGemini(prompt) {
+      const key = document.getElementById('apiKey').value.trim();
+      const url = `https://googleapis.com{key}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }]
+        })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      return data.candidates[0].content.parts[0].text;
+    }
+
+    async function startInterview() {
+      const key = document.getElementById('apiKey').value.trim();
+      const role = document.getElementById('jobRole').value.trim();
+      const context = document.getElementById('jobContext').value.trim();
+
+      if (!key || !role) return alert("Enter your Gemini API Key and Target Job Role first.");
+
+      localStorage.setItem('gemini_key', key);
+      localStorage.setItem('job_role', role);
+      localStorage.setItem('job_context', context);
+
+      // Unlock mobile audio engine on first user tap
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+      await keepScreenAwake();
+
+      document.getElementById('setupPanel').classList.add('hidden');
+      document.getElementById('interviewPanel').classList.remove('hidden');
+
+      await generateNextQuestion();
+    }
+
+    async function generateNextQuestion() {
+      const role = localStorage.getItem('job_role');
+      const context = localStorage.getItem('job_context');
+      const pastQs = sessionData.map(s => s.question).join(" | ");
+
+      document.getElementById('qCounter').innerText = `Question ${sessionData.length + 1}`;
+      document.getElementById('questionText').innerText = "Preparing question...";
+      document.getElementById('liveTranscript').value = "";
+      document.getElementById('submitBtn').disabled = true;
+
+      const prompt = `You are a hiring manager interviewing a candidate for: ${role}.
+Skills/Context: ${context}.
+Already asked: ${pastQs || "None"}.
+Ask ONE concise, realistic spoken interview question. Output ONLY the question text.`;
+
+      try {
+        currentQuestion = await callGemini(prompt);
+        document.getElementById('questionText').innerText = currentQuestion;
+        speakQuestion();
+      } catch (err) {
+        alert("API Error: " + err.message);
+      }
+    }
+
+    function speakQuestion() {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(currentQuestion);
+      utterance.rate = 1.0;
+      window.speechSynthesis.speak(utterance);
+    }
+
+    async function toggleRecording() {
+      const btn = document.getElementById('recordBtn');
+      const status = document.getElementById('statusText');
+
+      if (!isRecording) {
+        window.speechSynthesis.cancel();
